@@ -1,0 +1,101 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python cache, test, and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Local development databases
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Node.js dependencies and debug logs
+node_modules/
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.log*
+
+# Expo, Metro, TypeScript, and generated native builds
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+.kotlin/
+*.orig.*
+*.tsbuildinfo
+/ios/
+/android/
+mobile/ios/
+mobile/android/
+
+# OS artifacts and logs
+.DS_Store
+Thumbs.db
+*.log
+
+# --- Security hardening (2026-12-07 Git safety review) ---
+# Cloud / Firebase credentials saved under common filenames
+*credentials*.json
+serviceAccount*.json
+service_account*.json
+key.json
+*-key.json
+application_default_credentials.json
+.gcloud/
+.firebase/
+
+# Firebase native client config files
+google-services.json
+GoogleService-Info.plist
+
+# SSH keys and package-manager auth files
+id_rsa*
+id_ed25519*
+*.ppk
+.npmrc
+.pypirc
+
+# Build outputs and app packages
+build/
+*.apk
+*.aab
+*.ipa
+
+# Test coverage output
+coverage/
+
+# IDE metadata
+.idea/
+
+# Raw voice / recorded user audio (private speech: never commit)
+*.pcm
+recordings/

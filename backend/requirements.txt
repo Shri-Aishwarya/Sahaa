@@ -1,0 +1,12 @@
+# Core FastAPI runtime (matches installed versions in backend/.venv)
+fastapi==0.165.0
+uvicorn==0.55.0
+
+# Installed FastAPI support packages (env/settings/WebSocket protocol)
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+websockets==17.4
+
+# Minimal testing dependencies (FastAPI TestClient + pytest runner)
+pytest==9.2.0
+httpx==0.29.0

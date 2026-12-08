@@ -92,6 +92,7 @@ Sahaa serves anyone seeking meaningful everyday conversation, regardless of age,
 | :--- | :--- | :--- |
 | Product vision, ethical boundaries, 4 pillars | **Specified (Docs Only)** | Baseline v1.1 locked before code generation |
 | Tamil dialect rubric (Coimbatore, Tirunelveli, Chennai) | **Planned** | Evaluation prompts & native speaker test scripts not yet built |
-| Voice-first UI & accessibility controls | **Planned** | Mobile scaffolding not yet initialized |
-| Memory consent & family privacy firewall | **Planned** | Enforced in backend API & Firestore schema design |
+| Voice-first UI & accessibility controls | **Planned** | Expo mobile scaffold exists (one static Home screen, non-functional mic button); accessibility settings are stored by the backend but not applied in the app (as of 2026-12-08) |
+| Memory consent | **Partially implemented (local backend only)** | Approval lifecycle and approved-only context retrieval implemented and tested on SQLite / in-memory storage; no extraction, transcripts, review UI or Firestore (as of 2026-12-08) |
+| Family privacy firewall | **Planned** | Enforced in backend API & Firestore schema design; no family code exists yet |
 | Gemini 3.8 Live Tamil prosody & regional availability | **Officially Documented — Not Locally Tested** | Must run real Vertex AI test with `gemini-3.8-live` in `asia-south1` vs `global` |

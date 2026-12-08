@@ -133,7 +133,7 @@ Stores personal memories, ongoing life threads, preferences, and their 768-dimen
 | `source_session_id` | `string \| null` | No | Originating `session_id` (`null` if manually added by user) |
 | `source_quote` | `string \| null` | No | Verbatim user utterance snippet grounding the memory (anti-hallucination guard) |
 | `extraction_confidence` | `number \| null` | No | `0.0–1.0` from structured extractor (`>= 0.70` required to persist candidate) |
-| `supersedes_memory_id` | `string \| null` | No | Points to an older memory if this updates an ongoing life thread |
+| `supersedes_memory_id` | `string \| null` | No | Points to an older memory if this updates an ongoing life thread. *Implemented (local backend, 2026-12-08):* at most one memory per supersession history is `approved`; approving a replacement archives the older approved version and keeps it as history. See `backend/README.md`. |
 | `embedding` | `Vector(768)` | Yes | `gemini-embedding-001` (`output_dimensionality=768`) over `title + content_ta + content_en` |
 | `last_referenced_at` | `timestamp \| null` | No | Updated when retrieved into a session |
 | `created_at` | `timestamp` | Yes | Server timestamp |

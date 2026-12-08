@@ -5,6 +5,8 @@
 **WebSocket URL:** `wss://{cloud-run-url}/api/v1/ws/voice/{session_id}`  
 **Authentication:** Firebase Authentication ID Token (`Authorization: Bearer <id_token>`)
 
+> **Implementation note (2026-12-08):** This document is the planned contract. The local backend implements only the health, user-profile and memory endpoints, and differs from this spec in places: development-only `X-Dev-User-Id` auth instead of Firebase tokens, `offset`/`next_offset` paging instead of cursors, additional `/memories/candidates`, `/memories/context` and `/memories/{id}/approve` endpoints, `403 FORBIDDEN` for another user's memory, and `204` for `DELETE /users/me`. The implemented behaviour, including PATCH null semantics and memory status transitions, is documented in `backend/README.md`.
+
 ---
 
 ## 1. Conventions, Authentication & Error Model

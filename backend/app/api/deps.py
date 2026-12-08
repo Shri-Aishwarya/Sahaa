@@ -3,12 +3,17 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from threading import RLock
 
 from fastapi import Depends, Request
 
 from ..core.config import Settings, get_settings
 from ..db.sqlite import SQLiteDatabase
-from ..repositories.in_memory import InMemoryMemoryRepository, InMemoryUserRepository
+from ..repositories.in_memory import (
+    InMemoryMemoryRepository,
+    InMemoryTransactionManager,
+    InMemoryUserRepository,
+)
 from ..repositories.interfaces import MemoryRepository, UserRepository
 from ..repositories.sqlite import SQLiteMemoryRepository, SQLiteUserRepository
 from ..services.memory_service import MemoryService
@@ -38,11 +43,15 @@ def build_storage_bundle(settings: Settings) -> StorageBundle:
             transaction_factory=db.transaction,
         )
 
+    shared_lock = RLock()
+    user_repo = InMemoryUserRepository(shared_lock)
+    memory_repo = InMemoryMemoryRepository(shared_lock)
+    tx_manager = InMemoryTransactionManager(shared_lock, user_repo, memory_repo)
     return StorageBundle(
-        user_repo=InMemoryUserRepository(),
-        memory_repo=InMemoryMemoryRepository(),
+        user_repo=user_repo,
+        memory_repo=memory_repo,
         db=None,
-        transaction_factory=nullcontext,
+        transaction_factory=tx_manager.transaction,
     )
 
 

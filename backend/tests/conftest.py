@@ -17,12 +17,41 @@ def db_url(tmp_path: Path) -> str:
     return f"sqlite:///{db_file.as_posix()}"
 
 
-@pytest.fixture
-def client(db_url: str) -> Iterator[TestClient]:
-    """Provide a TestClient backed by a fresh SQLite-enabled app instance."""
-    settings = Settings(storage_backend="sqlite", database_url=db_url)
-    app = create_app(settings_override=settings)
+def _settings_for(backend: str, db_url: str) -> Settings:
+    if backend == "sqlite_file":
+        return Settings(storage_backend="sqlite", database_url=db_url)
+    if backend == "sqlite_memory":
+        return Settings(storage_backend="sqlite", database_url=":memory:")
+    return Settings(storage_backend="in_memory")
+
+
+STORAGE_BACKENDS = ["sqlite_file", "sqlite_memory", "in_memory"]
+
+
+@pytest.fixture(params=STORAGE_BACKENDS)
+def client(request: pytest.FixtureRequest, db_url: str) -> Iterator[TestClient]:
+    """TestClient on a fresh app, run once per storage backend.
+
+    Server exceptions are re-raised, so an unexpected error fails the test loudly.
+    """
+    app = create_app(settings_override=_settings_for(request.param, db_url))
     with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture(params=STORAGE_BACKENDS)
+def any_client(request: pytest.FixtureRequest, db_url: str) -> Iterator[TestClient]:
+    """TestClient run once per storage backend, to check they share one API contract.
+
+    - sqlite_file: SQLite on a temporary file (the default runtime backend)
+    - sqlite_memory: SQLite with database_url=":memory:" (single shared connection)
+    - in_memory: the Python dict repositories (lock + snapshot transactions)
+
+    Server exceptions are returned as responses (not re-raised) so tests can
+    assert on the 500 status and error envelope a real client would see.
+    """
+    app = create_app(settings_override=_settings_for(request.param, db_url))
+    with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
 
 

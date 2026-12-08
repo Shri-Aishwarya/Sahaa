@@ -4,7 +4,9 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 
-from ..core.exceptions import NotFoundError
+from pydantic import ValidationError
+
+from ..core.exceptions import NotFoundError, ValidationAppError
 from ..models.user import (
     AccessibilitySettings,
     PrivacySettings,
@@ -63,12 +65,17 @@ class UserService:
         return profile
 
     def update_profile(self, uid: str, payload: UserProfileUpdateRequest) -> UserProfile:
-        """Apply partial preference updates to the authenticated user's profile."""
-        profile = self.get_profile(uid)
-        updates = payload.model_dump(exclude_unset=True, exclude={"accessibility", "privacy"})
+        """Apply partial preference updates to the authenticated user's profile.
 
-        if "display_name" in updates and updates["display_name"] is not None:
-            updates["display_name"] = updates["display_name"].strip()
+        Omitted fields are unchanged; the request model rejects explicit nulls and
+        unknown fields. The merged profile is validated before it is stored.
+        """
+        with self._tx():
+            profile = self.get_profile(uid)
+            return self._apply_update(profile, payload)
+
+    def _apply_update(self, profile: UserProfile, payload: UserProfileUpdateRequest) -> UserProfile:
+        updates = payload.model_dump(exclude_unset=True, exclude={"accessibility", "privacy"})
 
         accessibility = profile.accessibility
         if payload.accessibility is not None:
@@ -80,14 +87,23 @@ class UserService:
             priv_updates = payload.privacy.model_dump(exclude_unset=True)
             privacy = privacy.model_copy(update=priv_updates)
 
-        updated = profile.model_copy(
-            update={
-                **updates,
-                "accessibility": accessibility,
-                "privacy": privacy,
-                "updated_at": datetime.now(UTC),
-            }
-        )
+        try:
+            updated = UserProfile.model_validate(
+                {
+                    **profile.model_dump(),
+                    **updates,
+                    "accessibility": accessibility.model_dump(),
+                    "privacy": privacy.model_dump(),
+                    "updated_at": datetime.now(UTC),
+                }
+            )
+        except ValidationError as exc:
+            # Defensive: request validation should already prevent this.
+            raise ValidationAppError(
+                code="VALIDATION_ERROR",
+                message="The update would produce an invalid user profile.",
+                details={"fields": sorted({str(err["loc"][0]) for err in exc.errors()})},
+            ) from exc
         return self._user_repo.save(updated)
 
     def delete_profile(self, uid: str) -> None:

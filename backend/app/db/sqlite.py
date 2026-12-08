@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 import sqlite3
+from threading import RLock
 from typing import Literal
 
 SCHEMA_STATEMENTS = (
@@ -68,12 +69,20 @@ SCHEMA_STATEMENTS = (
 
 
 class SQLiteDatabase:
-    """Manages SQLite connections, PRAGMA enforcement, and re-entrant transactions."""
+    """Manages SQLite connections, PRAGMA enforcement, and re-entrant transactions.
+
+    File databases open one short-lived connection per operation or transaction.
+    `:memory:` databases must share a single connection (each new connection
+    would be a separate empty database), so access to it is serialized with a
+    lock held for the whole operation or transaction. The `:memory:` database
+    lives only as long as that connection: after `close()` its data is gone.
+    """
 
     def __init__(self, db_path: Path | Literal[":memory:"]) -> None:
         self.db_path = db_path
         self._is_memory = db_path == ":memory:"
         self._shared_memory_conn: sqlite3.Connection | None = None
+        self._memory_lock = RLock()
         self._tx_conn: ContextVar[sqlite3.Connection | None] = ContextVar(
             f"sqlite_tx_conn_{id(self)}",
             default=None,
@@ -97,9 +106,10 @@ class SQLiteDatabase:
 
     def close(self) -> None:
         """Close any held shared in-memory connection on shutdown."""
-        if self._shared_memory_conn is not None:
-            self._shared_memory_conn.close()
-            self._shared_memory_conn = None
+        with self._memory_lock:
+            if self._shared_memory_conn is not None:
+                self._shared_memory_conn.close()
+                self._shared_memory_conn = None
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
@@ -110,14 +120,18 @@ class SQLiteDatabase:
             return
 
         if self._is_memory:
-            if self._shared_memory_conn is None:
-                raw = sqlite3.connect(
-                    ":memory:",
-                    isolation_level=None,
-                    check_same_thread=False,
-                )
-                self._shared_memory_conn = self._configure_connection(raw)
-            yield self._shared_memory_conn
+            # Serialize use of the one shared connection across threads; otherwise a
+            # second thread's BEGIN fails with "cannot start a transaction within a
+            # transaction", or its writes silently join another thread's transaction.
+            with self._memory_lock:
+                if self._shared_memory_conn is None:
+                    raw = sqlite3.connect(
+                        ":memory:",
+                        isolation_level=None,
+                        check_same_thread=False,
+                    )
+                    self._shared_memory_conn = self._configure_connection(raw)
+                yield self._shared_memory_conn
             return
 
         conn = sqlite3.connect(
@@ -141,7 +155,11 @@ class SQLiteDatabase:
             return
 
         with self.connection() as conn:
-            conn.execute("BEGIN")
+            # IMMEDIATE takes the write lock up front. With a deferred BEGIN, two
+            # read-then-write transactions on a file database can both hold read
+            # locks and one fails with "database is locked" when it tries to write,
+            # without waiting for busy_timeout.
+            conn.execute("BEGIN IMMEDIATE")
             token = self._tx_conn.set(conn)
             try:
                 yield conn

@@ -317,6 +317,18 @@ class SQLiteMemoryRepository(MemoryRepository):
             filtered = [rec for rec in records if matches_memory_query(rec, tokens) > 0]
             return filtered[offset : offset + limit], len(filtered)
 
+    def list_successors(self, owner_uid: str, memory_id: str) -> list[MemoryRecord]:
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM memories
+                WHERE owner_uid = ? AND supersedes_memory_id = ?
+                ORDER BY created_at ASC, memory_id ASC
+                """,
+                (owner_uid, memory_id),
+            ).fetchall()
+            return [_row_to_memory(row) for row in rows]
+
     def retrieve_approved_context(
         self,
         owner_uid: str,

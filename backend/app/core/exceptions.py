@@ -4,6 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 
@@ -110,20 +111,82 @@ class ValidationAppError(SahaaAppError):
         )
 
 
+def _request_id(request: Request) -> str:
+    return request.headers.get("X-Request-ID") or f"req_{uuid4().hex[:12]}"
+
+
+def _error_response(
+    request: Request,
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "details": details or {},
+                "request_id": _request_id(request),
+            }
+        },
+    )
+
+
+def _summarize_validation_errors(exc: RequestValidationError) -> list[dict[str, Any]]:
+    """Describe each failing field without echoing the submitted value.
+
+    Pydantic's raw error includes the client's `input`, which may be private
+    memory text; it is deliberately left out of the response.
+    """
+    return [
+        {
+            "loc": [str(part) for part in err.get("loc", ())],
+            "message": err.get("msg", "Invalid value."),
+            "type": err.get("type", "value_error"),
+        }
+        for err in exc.errors()
+    ]
+
+
 def register_exception_handlers(app: FastAPI) -> None:
-    """Register global exception handlers on the FastAPI application."""
+    """Register global exception handlers on the FastAPI application.
+
+    Every error response, including request validation failures and unexpected
+    server errors, uses the documented ``{"error": {...}}`` envelope.
+    """
 
     @app.exception_handler(SahaaAppError)
     async def sahaa_error_handler(request: Request, exc: SahaaAppError) -> JSONResponse:
-        request_id = request.headers.get("X-Request-ID") or f"req_{uuid4().hex[:12]}"
-        return JSONResponse(
+        return _error_response(
+            request,
             status_code=exc.status_code,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": exc.details,
-                    "request_id": request_id,
-                }
-            },
+            code=exc.code,
+            message=exc.message,
+            details=exc.details,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return _error_response(
+            request,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="VALIDATION_ERROR",
+            message="The request contains invalid or missing fields.",
+            details={"errors": _summarize_validation_errors(exc)},
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        # No exception text is returned: it can contain SQL or stored data.
+        return _error_response(
+            request,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="INTERNAL_ERROR",
+            message="An unexpected server error occurred.",
         )

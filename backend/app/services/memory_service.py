@@ -5,6 +5,8 @@ from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from ..core.exceptions import (
     ConflictError,
     ForbiddenError,
@@ -41,6 +43,30 @@ def _clean_tags(tags: list[str]) -> list[str]:
 
 
 TransactionFactory = Callable[[], AbstractContextManager[object]]
+
+# Status changes allowed through PATCH. Same-status updates are no-ops.
+# - pending_approval -> approved   (user approves a candidate)
+# - pending_approval -> archived   (user sets a candidate aside without approving it)
+# - approved -> archived           (user hides a memory from conversation context)
+# - archived -> approved           (user restores an archived memory)
+# Nothing may return to pending_approval: approval is a one-way consent step.
+ALLOWED_STATUS_TRANSITIONS: dict[MemoryStatus, frozenset[MemoryStatus]] = {
+    MemoryStatus.PENDING_APPROVAL: frozenset(
+        {MemoryStatus.PENDING_APPROVAL, MemoryStatus.APPROVED, MemoryStatus.ARCHIVED}
+    ),
+    MemoryStatus.APPROVED: frozenset({MemoryStatus.APPROVED, MemoryStatus.ARCHIVED}),
+    MemoryStatus.ARCHIVED: frozenset({MemoryStatus.ARCHIVED, MemoryStatus.APPROVED}),
+}
+
+
+def check_status_transition(current: MemoryStatus, target: MemoryStatus) -> None:
+    """Raise ConflictError unless `current -> target` is an allowed status change."""
+    if target not in ALLOWED_STATUS_TRANSITIONS[current]:
+        raise ConflictError(
+            code="INVALID_STATE_TRANSITION",
+            message=f"A memory cannot move from {current.value} to {target.value}.",
+            details={"from": current.value, "to": target.value},
+        )
 
 
 class MemoryService:
@@ -94,7 +120,19 @@ class MemoryService:
             )
 
         if payload.supersedes_memory_id is not None:
-            self._get_owned_or_raise(owner_uid, payload.supersedes_memory_id)
+            target = self._get_owned_or_raise(owner_uid, payload.supersedes_memory_id)
+            if target.status != MemoryStatus.APPROVED:
+                raise ConflictError(
+                    code="SUPERSEDE_TARGET_NOT_APPROVED",
+                    message=(
+                        "Only an approved memory can be superseded; "
+                        f"memory {target.memory_id} is {target.status.value}."
+                    ),
+                    details={
+                        "superseded_memory_id": target.memory_id,
+                        "status": target.status.value,
+                    },
+                )
 
         now = datetime.now(UTC)
         candidate = MemoryRecord(
@@ -162,24 +200,164 @@ class MemoryService:
             offset=offset,
         )
 
-    def approve_memory(self, caller_uid: str, memory_id: str) -> MemoryRecord:
-        """Approve a pending memory candidate so it becomes eligible for retrieval."""
-        record = self._get_owned_or_raise(caller_uid, memory_id)
+    @staticmethod
+    def _ensure_candidate_approvable(record: MemoryRecord) -> None:
+        """Candidate review (approve endpoint, batch review) only acts on candidates.
+
+        Restoring an archived memory is a separate, explicit user action done with
+        PATCH ``{"status": "approved"}``, so candidate review refuses archived memories.
+        """
         if record.status == MemoryStatus.ARCHIVED:
             raise ConflictError(
                 code="INVALID_STATE_TRANSITION",
-                message="Archived memories cannot be approved via the approve endpoint.",
+                message=(
+                    f"Memory {record.memory_id} is archived. Candidate review cannot "
+                    "approve it; restore it with PATCH status=approved instead."
+                ),
+                details={"from": record.status.value, "to": MemoryStatus.APPROVED.value},
             )
-        if record.status == MemoryStatus.APPROVED:
-            return record
 
-        updated = record.model_copy(
-            update={
-                "status": MemoryStatus.APPROVED,
-                "updated_at": datetime.now(UTC),
-            }
-        )
-        return self._repo.update(updated)
+    # --- Supersession -------------------------------------------------------
+    #
+    # `supersedes_memory_id` links form a history tree per fact: the oldest
+    # version is the root, each replacement points at the version it replaced.
+    # Invariant: at most one memory in a tree is approved.
+    #
+    # When memory R becomes approved (through /approve, batch approve, or PATCH
+    # status=approved, including restoring an archived memory):
+    # - every approved ancestor of R is archived and unpinned, and R takes over
+    #   the pin if any of them was pinned;
+    # - if an approved memory is a descendant of R (a newer version), the request
+    #   fails with 409 MEMORY_SUPERSEDED;
+    # - if an approved memory is elsewhere in the tree (a competing replacement),
+    #   the request fails with 409 SUPERSESSION_CONFLICT.
+    # Removing (archiving or deleting) a replacement never restores anything.
+    #
+    # The checks and the writes run in one transaction. Every backend's
+    # transaction excludes other writers for its whole duration (SQLite BEGIN
+    # IMMEDIATE, the :memory: connection lock, the in-memory store lock), so a
+    # concurrent approval cannot pass the same check before this one writes.
+    # No schema constraint is used: see backend/README.md.
+
+    _MAX_HISTORY_DEPTH = 1000  # defensive bound; links cannot form cycles via the API
+
+    def _ancestors(self, record: MemoryRecord) -> list[MemoryRecord]:
+        """Versions that `record` replaced, nearest first."""
+        ancestors: list[MemoryRecord] = []
+        seen = {record.memory_id}
+        cursor = record
+        while (
+            cursor.supersedes_memory_id is not None
+            and cursor.supersedes_memory_id not in seen
+            and len(ancestors) < self._MAX_HISTORY_DEPTH
+        ):
+            parent = self._repo.get_by_id(cursor.supersedes_memory_id)
+            if parent is None:
+                break  # deleted; links to it are cleared on every backend
+            if parent.owner_uid != record.owner_uid:
+                raise ForbiddenError(
+                    code="FORBIDDEN",
+                    message="You do not have permission to supersede another user's memory.",
+                )
+            ancestors.append(parent)
+            seen.add(parent.memory_id)
+            cursor = parent
+        return ancestors
+
+    def _descendants(self, record: MemoryRecord) -> list[MemoryRecord]:
+        """Every later version of `record`, at any depth."""
+        found: list[MemoryRecord] = []
+        seen = {record.memory_id}
+        frontier = [record.memory_id]
+        while frontier and len(found) < self._MAX_HISTORY_DEPTH:
+            next_frontier: list[str] = []
+            for memory_id in frontier:
+                for child in self._repo.list_successors(record.owner_uid, memory_id):
+                    if child.memory_id not in seen:
+                        seen.add(child.memory_id)
+                        found.append(child)
+                        next_frontier.append(child.memory_id)
+            frontier = next_frontier
+        return found
+
+    def _prepare_approval(self, record: MemoryRecord) -> tuple[list[MemoryRecord], str]:
+        """Check `record` may become approved.
+
+        Returns the approved ancestors to archive and the id of the history
+        tree's root. Must run inside the transaction that does the writes.
+        """
+        ancestors = self._ancestors(record)
+        root = ancestors[-1] if ancestors else record
+        ancestor_ids = {item.memory_id for item in ancestors}
+        newer_ids = {item.memory_id for item in self._descendants(record)}
+
+        for member in [root, *self._descendants(root)]:
+            if (
+                member.status != MemoryStatus.APPROVED
+                or member.memory_id == record.memory_id
+                or member.memory_id in ancestor_ids
+            ):
+                continue
+            if member.memory_id in newer_ids:
+                raise ConflictError(
+                    code="MEMORY_SUPERSEDED",
+                    message=(
+                        f"Memory {record.memory_id} was replaced by approved memory "
+                        f"{member.memory_id}; archive or delete that memory first."
+                    ),
+                    details={
+                        "memory_id": record.memory_id,
+                        "approved_successor_id": member.memory_id,
+                    },
+                )
+            raise ConflictError(
+                code="SUPERSESSION_CONFLICT",
+                message=(
+                    f"Another version of this memory, {member.memory_id}, is already "
+                    "approved; only one version can be approved at a time."
+                ),
+                details={
+                    "memory_id": record.memory_id,
+                    "superseded_memory_id": record.supersedes_memory_id,
+                    "approved_successor_id": member.memory_id,
+                },
+            )
+
+        to_archive = [item for item in ancestors if item.status == MemoryStatus.APPROVED]
+        return to_archive, root.memory_id
+
+    def _archive_superseded(self, targets: list[MemoryRecord], now: datetime) -> None:
+        for target in targets:
+            self._repo.update(
+                target.model_copy(
+                    update={"status": MemoryStatus.ARCHIVED, "is_pinned": False, "updated_at": now}
+                )
+            )
+
+    def approve_memory(self, caller_uid: str, memory_id: str) -> MemoryRecord:
+        """Approve a pending memory candidate so it becomes eligible for retrieval.
+
+        If the candidate supersedes an approved memory, that memory is archived
+        and its pin moves to the candidate, in the same transaction.
+        """
+        with self._tx():
+            record = self._get_owned_or_raise(caller_uid, memory_id)
+            self._ensure_candidate_approvable(record)
+            if record.status == MemoryStatus.APPROVED:
+                return record
+
+            check_status_transition(record.status, MemoryStatus.APPROVED)
+            superseded, _ = self._prepare_approval(record)
+            now = datetime.now(UTC)
+            updated = record.model_copy(
+                update={
+                    "status": MemoryStatus.APPROVED,
+                    "is_pinned": record.is_pinned or any(item.is_pinned for item in superseded),
+                    "updated_at": now,
+                }
+            )
+            self._archive_superseded(superseded, now)
+            return self._repo.update(updated)
 
     def update_memory(
         self,
@@ -187,19 +365,27 @@ class MemoryService:
         memory_id: str,
         payload: MemoryUpdateRequest,
     ) -> MemoryRecord:
-        """Edit, approve, archive, or pin/unpin a memory owned by the caller."""
-        record = self._get_owned_or_raise(caller_uid, memory_id)
-        updates = payload.model_dump(exclude_unset=True)
+        """Edit, approve, archive, restore, or pin/unpin a memory owned by the caller.
 
+        The request model has already rejected explicit nulls for non-nullable
+        fields, unknown fields, and blank text. The merged record is validated
+        again before it is stored, so an invalid record can never reach either
+        repository implementation.
+        """
+        with self._tx():
+            record = self._get_owned_or_raise(caller_uid, memory_id)
+            updates = payload.model_dump(exclude_unset=True)
+            return self._apply_update(record, updates)
+
+    def _apply_update(self, record: MemoryRecord, updates: dict) -> MemoryRecord:
         target_status = updates.get("status", record.status)
-        if (
-            target_status == MemoryStatus.PENDING_APPROVAL
-            and record.status != MemoryStatus.PENDING_APPROVAL
-        ):
-            raise ConflictError(
-                code="INVALID_STATE_TRANSITION",
-                message="An approved or archived memory cannot revert to pending_approval.",
-            )
+        check_status_transition(record.status, target_status)
+
+        superseded: list[MemoryRecord] = []
+        if target_status == MemoryStatus.APPROVED and record.status != MemoryStatus.APPROVED:
+            superseded, _ = self._prepare_approval(record)
+            if any(item.is_pinned for item in superseded) and "is_pinned" not in updates:
+                updates["is_pinned"] = True
 
         target_pinned = updates.get("is_pinned", record.is_pinned)
         if target_status == MemoryStatus.ARCHIVED and "is_pinned" not in updates:
@@ -212,21 +398,28 @@ class MemoryService:
                 message="Only approved memories can be pinned.",
             )
 
-        if "title" in updates and updates["title"] is not None:
-            updates["title"] = updates["title"].strip()
-        if "content_ta" in updates and updates["content_ta"] is not None:
-            updates["content_ta"] = updates["content_ta"].strip()
-        if "content_en" in updates and updates["content_en"] is not None:
+        if updates.get("content_en") is not None:
             updates["content_en"] = updates["content_en"].strip() or None
-        if "tags" in updates and updates["tags"] is not None:
+        if "tags" in updates:
             updates["tags"] = _clean_tags(updates["tags"])
 
-        updated = record.model_copy(
-            update={
-                **updates,
-                "updated_at": datetime.now(UTC),
-            }
-        )
+        now = datetime.now(UTC)
+        try:
+            updated = MemoryRecord.model_validate(
+                {
+                    **record.model_dump(),
+                    **updates,
+                    "updated_at": now,
+                }
+            )
+        except ValidationError as exc:
+            # Defensive: request validation should already prevent this.
+            raise ValidationAppError(
+                code="VALIDATION_ERROR",
+                message="The update would produce an invalid memory record.",
+                details={"fields": sorted({str(err["loc"][0]) for err in exc.errors()})},
+            ) from exc
+        self._archive_superseded(superseded, now)
         return self._repo.update(updated)
 
     def batch_review(
@@ -235,15 +428,39 @@ class MemoryService:
         payload: MemoryBatchReviewRequest,
     ) -> dict[str, list[str]]:
         """Atomically validate ownership and apply approve/delete decisions."""
+        memory_ids = [decision.memory_id for decision in payload.decisions]
+        duplicates = sorted({mid for mid in memory_ids if memory_ids.count(mid) > 1})
+        if duplicates:
+            raise ValidationAppError(
+                code="DUPLICATE_MEMORY_ID",
+                message="Each memory may appear only once in a batch review.",
+                details={"memory_ids": duplicates},
+            )
+
         with self._tx():
+            # Validate every decision before the first write. Writes re-check, and
+            # the transaction rolls back everything if any of them fails.
             validated: list[tuple[MemoryRecord, str]] = []
+            approved_in_tree: dict[str, str] = {}  # history-tree root -> memory approved in batch
             for decision in payload.decisions:
                 record = self._get_owned_or_raise(caller_uid, decision.memory_id)
-                if decision.action == "approve" and record.status == MemoryStatus.ARCHIVED:
-                    raise ConflictError(
-                        code="INVALID_STATE_TRANSITION",
-                        message=f"Memory {record.memory_id} is archived and cannot be approved.",
-                    )
+                if decision.action == "approve":
+                    self._ensure_candidate_approvable(record)
+                    if record.status != MemoryStatus.APPROVED:
+                        _, root_id = self._prepare_approval(record)
+                        if root_id in approved_in_tree:
+                            raise ConflictError(
+                                code="SUPERSESSION_CONFLICT",
+                                message=(
+                                    f"Memories {approved_in_tree[root_id]} and "
+                                    f"{record.memory_id} are versions of the same memory; "
+                                    "approve only one of them."
+                                ),
+                                details={
+                                    "memory_ids": [approved_in_tree[root_id], record.memory_id],
+                                },
+                            )
+                        approved_in_tree[root_id] = record.memory_id
                 validated.append((record, decision.action))
 
             approved_ids: list[str] = []
@@ -260,8 +477,9 @@ class MemoryService:
 
     def delete_memory(self, caller_uid: str, memory_id: str) -> None:
         """Hard-delete a memory owned by the caller."""
-        self._get_owned_or_raise(caller_uid, memory_id)
-        self._repo.delete(memory_id)
+        with self._tx():
+            self._get_owned_or_raise(caller_uid, memory_id)
+            self._repo.delete(memory_id)
 
     def retrieve_approved_context(
         self,

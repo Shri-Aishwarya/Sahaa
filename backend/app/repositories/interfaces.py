@@ -59,6 +59,13 @@ class MemoryRepository(ABC):
         """List memories owned by a specific user with optional filters."""
 
     @abstractmethod
+    def list_successors(self, owner_uid: str, memory_id: str) -> list[MemoryRecord]:
+        """Return the owner's memories (any status) whose `supersedes_memory_id` is `memory_id`.
+
+        Ordered oldest first. Used to walk supersession history forward.
+        """
+
+    @abstractmethod
     def retrieve_approved_context(
         self,
         owner_uid: str,

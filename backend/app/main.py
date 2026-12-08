@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 
 from .api.deps import build_storage_bundle
 from .api.v1.router import api_router
+from .core.auth import ensure_auth_mode_allowed
 from .core.config import Settings, get_settings
 from .core.exceptions import register_exception_handlers
 from .db.sqlite import SQLiteDatabase
@@ -15,6 +16,7 @@ from .db.sqlite import SQLiteDatabase
 def create_app(settings_override: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = settings_override or get_settings()
+    ensure_auth_mode_allowed(settings)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:

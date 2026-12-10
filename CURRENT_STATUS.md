@@ -1,7 +1,7 @@
 # Sahaa — Current Status
 
 **Last updated:** 2026-12-10
-**Branch:** `chore/initial-app-import`, 7 commits ahead of `origin/master`, not pushed. The MVP work below (2026-12-08 to 2026-12-10) was committed locally on 2026-12-10 (implementation commit `8ded8c0`, followed by a commit with this status update; both approved by the user). Nothing has been pushed.
+**Branch:** `chore/initial-app-import`, pushed to GitHub (`origin/chore/initial-app-import`, upstream tracking set) on 2026-12-10 with the user's approval. The MVP work below (2026-12-08 to 2026-12-10) is committed (implementation commit `8ded8c0`, status update `75729bc`) and pushed; the push was verified (the remote branch matched local HEAD `75729bc`). This status correction is a separate follow-up commit on the same branch. Not merged into `master`; no pull request has been opened; nothing is deployed.
 **Status terms:** as defined in `SAHAA_MASTER_CONTEXT.md` §12.
 
 ## Latest session (2026-12-10, Voice Experience Foundation — Phase 1, committed locally)
@@ -165,7 +165,7 @@ Step-by-step instructions for the browser and Expo Go are in `docs/LOCAL_TESTING
 1. User: test in the browser and in Expo Go following `docs/LOCAL_TESTING.md`, and report anything broken.
 2. User decisions:
    - (a) Gemini access route and model, with a server-side key in `backend/.env`;
-   - (b) whether and when to push the branch and open a pull request;
+   - (b) whether and when to open a pull request from `chore/initial-app-import` into `master`;
    - (c) whether to strengthen the keyword safety net, with native-speaker and safety review.
 3. With a key:
    - run `backend/scripts/check_gemini.py --try-model`;

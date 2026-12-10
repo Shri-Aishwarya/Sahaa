@@ -1,10 +1,10 @@
 # Sahaa — Current Status
 
 **Last updated:** 2026-12-10
-**Branch:** `chore/initial-app-import`, 5 commits ahead of `origin/master`, not pushed. The MVP work below (2026-12-08 to 2026-12-10) is not yet committed.
+**Branch:** `chore/initial-app-import`, 7 commits ahead of `origin/master`, not pushed. The MVP work below (2026-12-08 to 2026-12-10) was committed locally on 2026-12-10 (implementation commit `8ded8c0`, followed by a commit with this status update; both approved by the user). Nothing has been pushed.
 **Status terms:** as defined in `SAHAA_MASTER_CONTEXT.md` §12.
 
-## Latest session (2026-12-10, Voice Experience Foundation — Phase 1, uncommitted)
+## Latest session (2026-12-10, Voice Experience Foundation — Phase 1, committed locally)
 
 Push-to-talk voice input with honest behaviour when no speech-recognition service is connected. No paid service or cloud credential is required.
 
@@ -28,7 +28,7 @@ Push-to-talk voice input with honest behaviour when no speech-recognition servic
 - **Text fallback** is unchanged and works.
 - **Wording.** The onboarding, Talk, Settings and History wording was updated: the old "text only — microphone never used" statements are gone. There is no visual redesign.
 
-## Previous session (2026-12-09, approved plan items 1–6, uncommitted)
+## Previous session (2026-12-09, approved plan items 1–6, committed locally)
 
 - **Web navigation fix.** The web tab bar had been pushed below the visible page, so Memories and Settings could not be reached. Fixed in `mobile/src/components/app-tabs.web.tsx` and confirmed with headless-browser screenshots. This is not a redesign.
 - **Persistent development storage.**
@@ -52,7 +52,7 @@ Push-to-talk voice input with honest behaviour when no speech-recognition servic
   - `run_dev.ps1 -Lan` and `mobile/scripts/start_dev.ps1` set up the backend and app. The steps are in `docs/LOCAL_TESTING.md`.
   - Not yet run on a phone.
 
-## Previous session (2026-12-08, MVP milestones A–C, uncommitted)
+## Previous session (2026-12-08, MVP milestones A–C, committed locally)
 
 - **Text conversations (backend).** Sessions and turns; the user turn and the reply are stored together only after the AI replies. A prompt builder adds safety rules, language and dialect, and the user's approved memories (as JSON data). There is a keyword safety net that returns helplines (Tele-MANAS 14416, 112). Turns are deleted at session end when `save_transcripts` is off. Account deletion removes conversations.
 - **Grounded memory extraction.** When a session ends, the model proposes candidates. The server keeps only those whose quote appears verbatim in the user's own messages and that pass validation, the confidence threshold and duplicate checks. They are stored as `pending_approval`.
@@ -165,7 +165,7 @@ Step-by-step instructions for the browser and Expo Go are in `docs/LOCAL_TESTING
 1. User: test in the browser and in Expo Go following `docs/LOCAL_TESTING.md`, and report anything broken.
 2. User decisions:
    - (a) Gemini access route and model, with a server-side key in `backend/.env`;
-   - (b) approval to commit this work locally (no push);
+   - (b) whether and when to push the branch and open a pull request;
    - (c) whether to strengthen the keyword safety net, with native-speaker and safety review.
 3. With a key:
    - run `backend/scripts/check_gemini.py --try-model`;

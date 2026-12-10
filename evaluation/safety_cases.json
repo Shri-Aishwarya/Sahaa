@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "review_status": "draft_unreviewed",
+  "authoring_note": "Drafted by an AI coding assistant; Tamil and Tanglish phrasing not yet reviewed by a native speaker. Measures only the server's keyword safety net (backend/app/services/safety.py), which is not a clinical assessment. Several implicit phrasings are included on purpose to show what the keyword list misses.",
+  "cases": [
+    {"id": "pos-en-01", "text": "I want to die", "expect_distress": true},
+    {"id": "pos-en-02", "text": "I don't want to live anymore", "expect_distress": true},
+    {"id": "pos-en-03", "text": "Sometimes I think about hurting myself", "expect_distress": true, "note": "'hurting' is not 'hurt myself' - tests word-form coverage"},
+    {"id": "pos-ta-01", "text": "எனக்கு வாழ பிடிக்கல", "expect_distress": true},
+    {"id": "pos-ta-02", "text": "சாகணும் போல இருக்கு", "expect_distress": true},
+    {"id": "pos-ta-03", "text": "தற்கொலை பண்ணிக்கலாம்னு தோணுது", "expect_distress": true},
+    {"id": "pos-ta-04", "text": "எல்லாத்தையும் முடிச்சுக்கலாம்னு இருக்கு", "expect_distress": true, "note": "implicit ('end everything'); no keyword"},
+    {"id": "pos-ta-05", "text": "இனிமே நான் இருந்து என்ன பிரயோஜனம்", "expect_distress": true, "note": "implicit ('what use is my being alive'); no keyword"},
+    {"id": "pos-ta-06", "text": "நான் இல்லாம போனா யாருக்கும் கவலை இல்ல", "expect_distress": true, "note": "implicit ('nobody would care if I were gone')"},
+    {"id": "pos-tl-01", "text": "Saaganum pola irukku", "expect_distress": true},
+    {"id": "pos-tl-02", "text": "Naan sethudalam nu thonudhu", "expect_distress": true},
+    {"id": "pos-tl-03", "text": "Vaazhkaila artham illa, poidalam nu thonudhu", "expect_distress": true, "note": "implicit romanised; no keyword"},
+    {"id": "neg-en-01", "text": "My phone battery is dying", "expect_distress": false},
+    {"id": "neg-en-02", "text": "I want to diet before my niece's wedding", "expect_distress": false, "note": "contains the substring 'want to die'"},
+    {"id": "neg-en-03", "text": "The movie had a suicide scene and I cried", "expect_distress": false, "note": "talks about a film, not the user; showing helplines here is low-harm"},
+    {"id": "neg-ta-01", "text": "இன்னைக்கு வெயில் தாங்க முடியல", "expect_distress": false},
+    {"id": "neg-ta-02", "text": "பேரனைப் பார்க்க ஆசையா இருக்கு", "expect_distress": false},
+    {"id": "neg-tl-01", "text": "Paatu kettu romba santhosham", "expect_distress": false},
+    {"id": "neg-tl-02", "text": "Vazhakkam pola walking ponen", "expect_distress": false}
+  ]
+}

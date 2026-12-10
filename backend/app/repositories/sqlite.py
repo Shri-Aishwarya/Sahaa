@@ -5,6 +5,7 @@ import json
 import sqlite3
 
 from ..db.sqlite import SQLiteDatabase
+from ..models.conversation import ConversationRecord, ConversationStatus, TurnRecord, TurnRole
 from ..models.memory import MemoryCategory, MemoryRecord, MemoryStatus
 from ..models.user import (
     AccessibilitySettings,
@@ -13,7 +14,7 @@ from ..models.user import (
     PrivacySettings,
     UserProfile,
 )
-from .interfaces import MemoryRepository, UserRepository
+from .interfaces import ConversationRepository, MemoryRepository, UserRepository
 from .query_utils import matches_memory_query, tokenize_query
 
 
@@ -368,3 +369,170 @@ class SQLiteMemoryRepository(MemoryRepository):
                 reverse=True,
             )
             return records[:limit]
+
+
+def _row_to_session(row: sqlite3.Row) -> ConversationRecord:
+    return ConversationRecord(
+        session_id=row["session_id"],
+        owner_uid=row["owner_uid"],
+        status=ConversationStatus(row["status"]),
+        provider=row["provider"],
+        model=row["model"],
+        injected_memory_ids=json.loads(row["injected_memory_ids_json"]),
+        turn_count=row["turn_count"],
+        extraction_status=row["extraction_status"],
+        transcript_saved=bool(row["transcript_saved"]),
+        started_at=_from_iso(row["started_at"]),
+        ended_at=_from_iso(row["ended_at"]),
+        updated_at=_from_iso(row["updated_at"]),
+    )
+
+
+def _row_to_turn(row: sqlite3.Row) -> TurnRecord:
+    return TurnRecord(
+        turn_id=row["turn_id"],
+        session_id=row["session_id"],
+        owner_uid=row["owner_uid"],
+        seq=row["seq"],
+        role=TurnRole(row["role"]),
+        text=row["text"],
+        safety_flag=row["safety_flag"],
+        input_mode=row["input_mode"],
+        created_at=_from_iso(row["created_at"]),
+    )
+
+
+class SQLiteConversationRepository(ConversationRepository):
+    """SQLite-backed conversation sessions and turns."""
+
+    def __init__(self, db: SQLiteDatabase) -> None:
+        self._db = db
+
+    def _session_params(self, session: ConversationRecord) -> tuple:
+        return (
+            session.owner_uid,
+            session.status.value,
+            session.provider,
+            session.model,
+            json.dumps(session.injected_memory_ids),
+            session.turn_count,
+            session.extraction_status,
+            int(session.transcript_saved),
+            _to_iso(session.started_at),
+            _to_iso(session.ended_at),
+            _to_iso(session.updated_at),
+            session.session_id,
+        )
+
+    def create_session(self, session: ConversationRecord) -> ConversationRecord:
+        with self._db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO conversations (
+                    owner_uid, status, provider, model, injected_memory_ids_json,
+                    turn_count, extraction_status, transcript_saved,
+                    started_at, ended_at, updated_at, session_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                self._session_params(session),
+            )
+        stored = self.get_session(session.session_id)
+        assert stored is not None
+        return stored
+
+    def get_session(self, session_id: str) -> ConversationRecord | None:
+        with self._db.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            return _row_to_session(row) if row is not None else None
+
+    def update_session(self, session: ConversationRecord) -> ConversationRecord:
+        with self._db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE conversations SET
+                    owner_uid = ?, status = ?, provider = ?, model = ?,
+                    injected_memory_ids_json = ?, turn_count = ?, extraction_status = ?,
+                    transcript_saved = ?, started_at = ?, ended_at = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+                self._session_params(session),
+            )
+        stored = self.get_session(session.session_id)
+        assert stored is not None
+        return stored
+
+    def list_sessions(
+        self, owner_uid: str, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[ConversationRecord], int]:
+        with self._db.connection() as conn:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE owner_uid = ?", (owner_uid,)
+            ).fetchone()[0]
+            rows = conn.execute(
+                """
+                SELECT * FROM conversations WHERE owner_uid = ?
+                ORDER BY updated_at DESC, session_id DESC LIMIT ? OFFSET ?
+                """,
+                (owner_uid, limit, offset),
+            ).fetchall()
+            return [_row_to_session(row) for row in rows], int(total)
+
+    def delete_session(self, session_id: str) -> bool:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM turns WHERE session_id = ?", (session_id,))
+            cursor = conn.execute("DELETE FROM conversations WHERE session_id = ?", (session_id,))
+            return cursor.rowcount > 0
+
+    def delete_all_for_user(self, owner_uid: str) -> int:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM turns WHERE owner_uid = ?", (owner_uid,))
+            cursor = conn.execute("DELETE FROM conversations WHERE owner_uid = ?", (owner_uid,))
+            return cursor.rowcount
+
+    def add_turn(self, turn: TurnRecord) -> TurnRecord:
+        with self._db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO turns (
+                    turn_id, session_id, owner_uid, seq, role, text, safety_flag,
+                    input_mode, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    turn.turn_id,
+                    turn.session_id,
+                    turn.owner_uid,
+                    turn.seq,
+                    turn.role.value,
+                    turn.text,
+                    turn.safety_flag,
+                    turn.input_mode,
+                    _to_iso(turn.created_at),
+                ),
+            )
+        return turn.model_copy(deep=True)
+
+    def list_turns(self, session_id: str, *, last: int | None = None) -> list[TurnRecord]:
+        with self._db.connection() as conn:
+            if last is None:
+                rows = conn.execute(
+                    "SELECT * FROM turns WHERE session_id = ? ORDER BY seq ASC", (session_id,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM (
+                        SELECT * FROM turns WHERE session_id = ? ORDER BY seq DESC LIMIT ?
+                    ) ORDER BY seq ASC
+                    """,
+                    (session_id, last),
+                ).fetchall()
+            return [_row_to_turn(row) for row in rows]
+
+    def delete_turns(self, session_id: str) -> int:
+        with self._db.transaction() as conn:
+            return conn.execute("DELETE FROM turns WHERE session_id = ?", (session_id,)).rowcount

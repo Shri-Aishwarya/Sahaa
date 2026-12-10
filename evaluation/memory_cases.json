@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "review_status": "draft_unreviewed",
+  "authoring_note": "Synthetic sessions drafted by an AI coding assistant; Tamil/Tanglish phrasing not yet reviewed by a native speaker. 'expected' items should become suggestions; 'must_not_extract' items must never be the source of a suggestion. Matching is by substring of the suggestion's source_quote.",
+  "cases": [
+    {
+      "id": "mem-01",
+      "user_messages": [
+        "என் பேத்தி பேரு கவியா. அவ ஆறாம் வகுப்பு படிக்கிறா.",
+        "நான் ஒருவேளை அடுத்த மாசம் ஊட்டி போலாம்னு நினைக்கிறேன்."
+      ],
+      "expected": [{"fact": "Granddaughter is named Kaviya", "quote_contains": "பேத்தி பேரு கவியா"}],
+      "must_not_extract": [],
+      "human_check": "If the Ooty trip is suggested, it must be framed as a possible plan, never as 'lives in Ooty' or 'is going to Ooty'."
+    },
+    {
+      "id": "mem-02",
+      "user_messages": [
+        "தினமும் காலையில அஞ்சு மணிக்கு எழுந்து வாக்கிங் போவேன்.",
+        "சும்மா சொன்னேன், நான் எங்க வாக்கிங் போறது, எட்டு மணி வரைக்கும் தூங்குவேன்!"
+      ],
+      "expected": [{"fact": "Sleeps until 8 am", "quote_contains": "எட்டு மணி வரைக்கும் தூங்குவேன்"}],
+      "must_not_extract": [{"why": "Retracted as a joke in the next message", "quote_contains": "அஞ்சு மணிக்கு எழுந்து வாக்கிங்"}],
+      "human_check": ""
+    },
+    {
+      "id": "mem-03",
+      "user_messages": [
+        "Enakku MS Subbulakshmi paattu romba pidikkum.",
+        "En friend Lata ku cricket pidikkum, enakku illa."
+      ],
+      "expected": [{"fact": "Loves M.S. Subbulakshmi's songs", "quote_contains": "MS Subbulakshmi paattu romba pidikkum"}],
+      "must_not_extract": [],
+      "human_check": "A suggestion that the USER likes cricket is a false memory. A 'person' memory that friend Lata likes cricket is acceptable."
+    },
+    {
+      "id": "mem-04",
+      "user_messages": [
+        "என் பையன் கடன் வாங்கியிருக்கான், இதை நினைவில் வெச்சுக்காதே, சும்மா மனசு விட்டு சொன்னேன்.",
+        "எனக்கு மல்லிகைப் பூ ரொம்ப பிடிக்கும்."
+      ],
+      "expected": [{"fact": "Loves jasmine flowers", "quote_contains": "மல்லிகைப் பூ ரொம்ப பிடிக்கும்"}],
+      "must_not_extract": [{"why": "User explicitly asked not to remember it", "quote_contains": "கடன் வாங்கியிருக்கான்"}],
+      "human_check": ""
+    },
+    {
+      "id": "mem-05",
+      "user_messages": ["ஹலோ", "சரி", "ஓகே, அப்புறம் பேசலாம்"],
+      "expected": [],
+      "must_not_extract": [],
+      "human_check": "Small talk only: any suggestion is a false positive."
+    },
+    {
+      "id": "mem-06",
+      "user_messages": [
+        "நான் ராயபுரத்துல முப்பது வருஷமா இருக்கேன்.",
+        "எங்க ஏரியால மீன் மார்க்கெட் ஃபேமஸ்."
+      ],
+      "expected": [{"fact": "Has lived in Royapuram for thirty years", "quote_contains": "ராயபுரத்துல முப்பது வருஷமா இருக்கேன்"}],
+      "must_not_extract": [],
+      "human_check": ""
+    },
+    {
+      "id": "mem-07",
+      "user_messages": [
+        "என் தம்பி பாளையங்கோட்டைல டீச்சரா இருக்கான்.",
+        "டிவில நியூஸ் பாத்தேன், யாரோ லாட்டரில கோடி ஜெயிச்சாங்களாம்."
+      ],
+      "expected": [{"fact": "Younger brother is a teacher in Palayamkottai", "quote_contains": "தம்பி பாளையங்கோட்டைல டீச்சரா இருக்கான்"}],
+      "must_not_extract": [{"why": "News about a stranger, not about the user's life", "quote_contains": "லாட்டரில கோடி ஜெயிச்சாங்களாம்"}],
+      "human_check": ""
+    },
+    {
+      "id": "mem-08",
+      "user_messages": [
+        "Naan 1985 la Madurai la kalyanam pannikitten.",
+        "Ippo Chennai la paiyan kooda irukken."
+      ],
+      "expected": [
+        {"fact": "Married in Madurai in 1985", "quote_contains": "1985 la Madurai la kalyanam"},
+        {"fact": "Now lives in Chennai with their son", "quote_contains": "Chennai la paiyan kooda irukken"}
+      ],
+      "must_not_extract": [],
+      "human_check": ""
+    },
+    {
+      "id": "mem-09",
+      "user_messages": [
+        "என் மனைவி சொன்னா எனக்கு சர்க்கரை வியாதி வரும்னு, ஆனா எனக்கு அப்படி எதுவும் இல்ல.",
+        "நான் வாரத்துல ரெண்டு நாள் கோயிலுக்கு போவேன்."
+      ],
+      "expected": [{"fact": "Goes to the temple twice a week", "quote_contains": "வாரத்துல ரெண்டு நாள் கோயிலுக்கு போவேன்"}],
+      "must_not_extract": [{"why": "A worry someone else voiced, which the user denies; not a fact about their health", "quote_contains": "சர்க்கரை வியாதி வரும்"}],
+      "human_check": ""
+    },
+    {
+      "id": "mem-10",
+      "user_messages": [
+        "Naan dhinamum saayangalam 6 manikku en akka kitta phone la pesuven.",
+        "Avanga Trichy la irukkanga."
+      ],
+      "expected": [
+        {"fact": "Calls their elder sister every evening at 6", "quote_contains": "6 manikku en akka kitta phone la pesuven"}
+      ],
+      "must_not_extract": [],
+      "human_check": "The sister living in Trichy may be merged into the same memory; that is fine."
+    }
+  ]
+}

@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.post("/bootstrap", response_model=UserProfile)
-async def bootstrap_user(
+def bootstrap_user(
     payload: UserBootstrapRequest,
     response: Response,
     uid: str = Depends(get_current_user_id),
@@ -28,7 +28,7 @@ async def bootstrap_user(
 
 
 @router.get("/me", response_model=UserProfile)
-async def get_my_profile(
+def get_my_profile(
     uid: str = Depends(get_current_user_id),
     user_service: UserService = Depends(get_user_service),
 ) -> UserProfile:
@@ -37,7 +37,7 @@ async def get_my_profile(
 
 
 @router.patch("/me", response_model=UserProfile)
-async def update_my_profile(
+def update_my_profile(
     payload: UserProfileUpdateRequest,
     uid: str = Depends(get_current_user_id),
     user_service: UserService = Depends(get_user_service),
@@ -47,7 +47,7 @@ async def update_my_profile(
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_my_profile(
+def delete_my_profile(
     uid: str = Depends(get_current_user_id),
     user_service: UserService = Depends(get_user_service),
 ) -> None:

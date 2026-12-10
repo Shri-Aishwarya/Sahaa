@@ -26,7 +26,7 @@ router = APIRouter()
     response_model=MemoryRecord,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_memory_candidate(
+def create_memory_candidate(
     payload: MemoryCandidateCreateRequest,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),
@@ -40,7 +40,7 @@ async def create_memory_candidate(
     response_model=MemoryRecord,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_manual_memory(
+def create_manual_memory(
     payload: MemoryCreateRequest,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),
@@ -50,7 +50,7 @@ async def create_manual_memory(
 
 
 @router.get("", response_model=MemoryListResponse)
-async def list_memories(
+def list_memories(
     memory_status: MemoryStatus | None = Query(default=None, alias="status"),
     category: MemoryCategory | None = Query(default=None),
     q: str | None = Query(default=None, max_length=200),
@@ -75,7 +75,7 @@ async def list_memories(
 
 
 @router.get("/context", response_model=MemoryContextResponse)
-async def retrieve_memory_context(
+def retrieve_memory_context(
     q: str | None = Query(default=None, max_length=200),
     limit: int | None = Query(default=None, ge=1, le=20),
     uid: str = Depends(get_current_user_id),
@@ -93,7 +93,7 @@ async def retrieve_memory_context(
 
 
 @router.post("/batch-review")
-async def batch_review_memories(
+def batch_review_memories(
     payload: MemoryBatchReviewRequest,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),
@@ -103,7 +103,7 @@ async def batch_review_memories(
 
 
 @router.get("/{memory_id}", response_model=MemoryRecord)
-async def get_memory(
+def get_memory(
     memory_id: str,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),
@@ -113,7 +113,7 @@ async def get_memory(
 
 
 @router.post("/{memory_id}/approve", response_model=MemoryRecord)
-async def approve_memory(
+def approve_memory(
     memory_id: str,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),
@@ -123,7 +123,7 @@ async def approve_memory(
 
 
 @router.patch("/{memory_id}", response_model=MemoryRecord)
-async def update_memory(
+def update_memory(
     memory_id: str,
     payload: MemoryUpdateRequest,
     uid: str = Depends(get_current_user_id),
@@ -134,7 +134,7 @@ async def update_memory(
 
 
 @router.delete("/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_memory(
+def delete_memory(
     memory_id: str,
     uid: str = Depends(get_current_user_id),
     memory_service: MemoryService = Depends(get_memory_service),

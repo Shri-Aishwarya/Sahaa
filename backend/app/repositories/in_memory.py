@@ -17,9 +17,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import RLock
 
+from ..models.conversation import ConversationRecord, TurnRecord
 from ..models.memory import MemoryCategory, MemoryRecord, MemoryStatus
 from ..models.user import UserProfile
-from .interfaces import MemoryRepository, UserRepository
+from .interfaces import ConversationRepository, MemoryRepository, UserRepository
 from .query_utils import matches_memory_query, tokenize_query
 
 
@@ -188,6 +189,88 @@ class InMemoryMemoryRepository(MemoryRepository):
             self._memories.clear()
 
 
+class InMemoryConversationRepository(ConversationRepository):
+    """Thread-safe in-memory conversation store."""
+
+    def __init__(self, lock: RLock | None = None) -> None:
+        self._lock = lock or RLock()
+        self._sessions: dict[str, ConversationRecord] = {}
+        self._turns: dict[str, list[TurnRecord]] = {}
+
+    def _snapshot(self) -> tuple[dict[str, ConversationRecord], dict[str, list[TurnRecord]]]:
+        return dict(self._sessions), {sid: list(turns) for sid, turns in self._turns.items()}
+
+    def _restore(
+        self, snapshot: tuple[dict[str, ConversationRecord], dict[str, list[TurnRecord]]]
+    ) -> None:
+        self._sessions, self._turns = snapshot
+
+    def create_session(self, session: ConversationRecord) -> ConversationRecord:
+        with self._lock:
+            if session.session_id in self._sessions:
+                raise ValueError(f"Session {session.session_id} already exists")
+            stored = ConversationRecord.model_validate(session.model_dump())
+            self._sessions[stored.session_id] = stored
+            self._turns[stored.session_id] = []
+            return stored.model_copy(deep=True)
+
+    def get_session(self, session_id: str) -> ConversationRecord | None:
+        with self._lock:
+            record = self._sessions.get(session_id)
+            return record.model_copy(deep=True) if record is not None else None
+
+    def update_session(self, session: ConversationRecord) -> ConversationRecord:
+        with self._lock:
+            stored = ConversationRecord.model_validate(session.model_dump())
+            self._sessions[stored.session_id] = stored
+            return stored.model_copy(deep=True)
+
+    def list_sessions(
+        self, owner_uid: str, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[ConversationRecord], int]:
+        with self._lock:
+            owned = [s for s in self._sessions.values() if s.owner_uid == owner_uid]
+            owned.sort(key=lambda item: (item.updated_at, item.session_id), reverse=True)
+            return [s.model_copy(deep=True) for s in owned[offset : offset + limit]], len(owned)
+
+    def delete_session(self, session_id: str) -> bool:
+        with self._lock:
+            self._turns.pop(session_id, None)
+            return self._sessions.pop(session_id, None) is not None
+
+    def delete_all_for_user(self, owner_uid: str) -> int:
+        with self._lock:
+            ids = [sid for sid, s in self._sessions.items() if s.owner_uid == owner_uid]
+            for sid in ids:
+                self.delete_session(sid)
+            return len(ids)
+
+    def add_turn(self, turn: TurnRecord) -> TurnRecord:
+        with self._lock:
+            if turn.session_id not in self._sessions:
+                raise ValueError(f"Session {turn.session_id} does not exist")
+            turns = self._turns.setdefault(turn.session_id, [])
+            if any(existing.seq == turn.seq for existing in turns):
+                raise ValueError(f"Turn seq {turn.seq} already exists in {turn.session_id}")
+            stored = TurnRecord.model_validate(turn.model_dump())
+            turns.append(stored)
+            turns.sort(key=lambda item: item.seq)
+            return stored.model_copy(deep=True)
+
+    def list_turns(self, session_id: str, *, last: int | None = None) -> list[TurnRecord]:
+        with self._lock:
+            turns = self._turns.get(session_id, [])
+            selected = turns if last is None else turns[-last:] if last > 0 else []
+            return [t.model_copy(deep=True) for t in selected]
+
+    def delete_turns(self, session_id: str) -> int:
+        with self._lock:
+            removed = len(self._turns.get(session_id, []))
+            if session_id in self._turns:
+                self._turns[session_id] = []
+            return removed
+
+
 class InMemoryTransactionManager:
     """Re-entrant, all-or-nothing transactions over the in-memory repositories.
 
@@ -199,14 +282,10 @@ class InMemoryTransactionManager:
     def __init__(
         self,
         lock: RLock,
-        user_repo: InMemoryUserRepository,
-        memory_repo: InMemoryMemoryRepository,
+        *repos: InMemoryUserRepository | InMemoryMemoryRepository | InMemoryConversationRepository,
     ) -> None:
         self._lock = lock
-        self._repos: tuple[InMemoryUserRepository | InMemoryMemoryRepository, ...] = (
-            user_repo,
-            memory_repo,
-        )
+        self._repos = repos
         self._depth = 0  # only modified by the thread holding the lock
 
     @contextmanager

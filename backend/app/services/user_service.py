@@ -14,7 +14,7 @@ from ..models.user import (
     UserProfile,
     UserProfileUpdateRequest,
 )
-from ..repositories.interfaces import MemoryRepository, UserRepository
+from ..repositories.interfaces import ConversationRepository, MemoryRepository, UserRepository
 
 TransactionFactory = Callable[[], AbstractContextManager[object]]
 
@@ -27,9 +27,11 @@ class UserService:
         user_repo: UserRepository,
         memory_repo: MemoryRepository | None = None,
         transaction_factory: TransactionFactory | None = None,
+        conversation_repo: ConversationRepository | None = None,
     ) -> None:
         self._user_repo = user_repo
         self._memory_repo = memory_repo
+        self._conversation_repo = conversation_repo
         self._tx = transaction_factory or nullcontext
 
     def bootstrap_user(self, uid: str, payload: UserBootstrapRequest) -> tuple[UserProfile, bool]:
@@ -117,3 +119,5 @@ class UserService:
                 )
             if self._memory_repo is not None:
                 self._memory_repo.delete_all_for_user(uid)
+            if self._conversation_repo is not None:
+                self._conversation_repo.delete_all_for_user(uid)

@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 
+from ..models.conversation import ConversationRecord, TurnRecord
 from ..models.memory import MemoryCategory, MemoryRecord, MemoryStatus
 from ..models.user import UserProfile
 
@@ -74,3 +75,45 @@ class MemoryRepository(ABC):
         limit: int = 8,
     ) -> list[MemoryRecord]:
         """Retrieve approved-only memories for conversational context."""
+
+
+class ConversationRepository(ABC):
+    """Persistence contract for conversation sessions and their turns."""
+
+    @abstractmethod
+    def create_session(self, session: ConversationRecord) -> ConversationRecord:
+        """Persist a new conversation session."""
+
+    @abstractmethod
+    def get_session(self, session_id: str) -> ConversationRecord | None:
+        """Fetch a session by ID regardless of owner (caller enforces ownership)."""
+
+    @abstractmethod
+    def update_session(self, session: ConversationRecord) -> ConversationRecord:
+        """Persist changes to an existing session."""
+
+    @abstractmethod
+    def list_sessions(
+        self, owner_uid: str, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[ConversationRecord], int]:
+        """List a user's sessions, most recently updated first."""
+
+    @abstractmethod
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a session and all of its turns."""
+
+    @abstractmethod
+    def delete_all_for_user(self, owner_uid: str) -> int:
+        """Delete every session and turn owned by a user; return sessions deleted."""
+
+    @abstractmethod
+    def add_turn(self, turn: TurnRecord) -> TurnRecord:
+        """Append a turn. (session_id, seq) must be unique."""
+
+    @abstractmethod
+    def list_turns(self, session_id: str, *, last: int | None = None) -> list[TurnRecord]:
+        """Turns of a session in order; with `last`, only the most recent N."""
+
+    @abstractmethod
+    def delete_turns(self, session_id: str) -> int:
+        """Delete all turns of a session, keeping the session record."""

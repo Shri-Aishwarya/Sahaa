@@ -68,6 +68,67 @@ SCHEMA_STATEMENTS = (
 )
 
 
+# Created only when conversation storage is enabled (see Settings).
+CONVERSATION_SCHEMA_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS conversations (
+        session_id TEXT PRIMARY KEY,
+        owner_uid TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active', 'ended')),
+        provider TEXT NOT NULL,
+        model TEXT,
+        injected_memory_ids_json TEXT NOT NULL,
+        turn_count INTEGER NOT NULL DEFAULT 0,
+        extraction_status TEXT NOT NULL CHECK (
+            extraction_status IN ('not_started', 'completed', 'skipped', 'failed', 'simulated')
+        ),
+        transcript_saved INTEGER NOT NULL DEFAULT 1 CHECK (transcript_saved IN (0, 1)),
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_conversations_owner_updated
+        ON conversations (owner_uid, updated_at DESC)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS turns (
+        turn_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        owner_uid TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        text TEXT NOT NULL,
+        safety_flag TEXT,
+        input_mode TEXT NOT NULL DEFAULT 'text' CHECK (input_mode IN ('text', 'voice')),
+        created_at TEXT NOT NULL,
+        UNIQUE (session_id, seq),
+        FOREIGN KEY (session_id) REFERENCES conversations(session_id) ON DELETE CASCADE
+    )
+    """,
+)
+
+
+# Columns added to conversation tables after they were first created. Applied
+# with ALTER TABLE ... ADD COLUMN only when missing: additive, existing rows
+# keep their data and take the default.
+_ADDED_COLUMNS = (
+    (
+        "turns",
+        "input_mode",
+        "TEXT NOT NULL DEFAULT 'text' CHECK (input_mode IN ('text', 'voice'))",
+    ),
+)
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    for table, column, definition in _ADDED_COLUMNS:
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 class SQLiteDatabase:
     """Manages SQLite connections, PRAGMA enforcement, and re-entrant transactions.
 
@@ -78,8 +139,14 @@ class SQLiteDatabase:
     lives only as long as that connection: after `close()` its data is gone.
     """
 
-    def __init__(self, db_path: Path | Literal[":memory:"]) -> None:
+    def __init__(
+        self,
+        db_path: Path | Literal[":memory:"],
+        *,
+        include_conversation_schema: bool = False,
+    ) -> None:
         self.db_path = db_path
+        self.include_conversation_schema = include_conversation_schema
         self._is_memory = db_path == ":memory:"
         self._shared_memory_conn: sqlite3.Connection | None = None
         self._memory_lock = RLock()
@@ -100,9 +167,14 @@ class SQLiteDatabase:
         """Create parent directories, tables, and indexes if they do not exist."""
         if isinstance(self.db_path, Path):
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        statements = SCHEMA_STATEMENTS
+        if self.include_conversation_schema:
+            statements = statements + CONVERSATION_SCHEMA_STATEMENTS
         with self.transaction() as conn:
-            for statement in SCHEMA_STATEMENTS:
+            for statement in statements:
                 conn.execute(statement)
+            if self.include_conversation_schema:
+                _add_missing_columns(conn)
 
     def close(self) -> None:
         """Close any held shared in-memory connection on shutdown."""

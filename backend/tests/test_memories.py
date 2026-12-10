@@ -152,7 +152,9 @@ def test_approval_enforcement_in_context_and_pinning(
     ctx_after_manual = client.get("/api/v1/memories/context", headers=user_a_headers)
     assert ctx_after_manual.status_code == 200
     assert [m["memory_id"] for m in ctx_after_manual.json()["items"]] == [manual["memory_id"]]
-    assert ctx_after_manual.json()["items"][0]["last_referenced_at"] is not None
+    # Reading context has no side effects (audit M1); last_referenced_at is set
+    # only when a conversation injects the memory.
+    assert ctx_after_manual.json()["items"][0]["last_referenced_at"] is None
 
     # Approve candidate -> now both appear in context
     client.post(f"/api/v1/memories/{pending_id}/approve", headers=user_a_headers)

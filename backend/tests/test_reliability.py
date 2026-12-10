@@ -160,3 +160,21 @@ def test_lifecycle_changes_persist_across_sqlite_restart(tmp_path: Path) -> None
         assert second.get(f"/api/v1/memories/{deleted}", headers=A).status_code == 404
         context = second.get("/api/v1/memories/context", headers=A).json()["items"]
         assert [m["memory_id"] for m in context] == [restored]
+
+
+def test_cors_allows_only_configured_origins(client) -> None:
+    allowed = client.options(
+        "/api/v1/users/me",
+        headers={
+            "Origin": "http://localhost:8081",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "X-Dev-User-Id",
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://localhost:8081"
+    assert "access-control-allow-credentials" not in allowed.headers
+
+    denied = client.get("/api/v1/health", headers={"Origin": "https://evil.example"})
+    assert denied.status_code == 200
+    assert "access-control-allow-origin" not in denied.headers

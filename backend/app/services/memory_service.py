@@ -488,16 +488,27 @@ class MemoryService:
         query: str | None = None,
         limit: int = 8,
     ) -> list[MemoryRecord]:
-        """Return approved-only memories for conversational continuity."""
+        """Return approved-only memories for conversational continuity.
+
+        Read-only. `last_referenced_at` is updated only when memories are
+        actually injected into a conversation (see `mark_referenced`).
+        """
+        return self._repo.retrieve_approved_context(
+            caller_uid,
+            query=query,
+            limit=limit,
+        )
+
+    def mark_referenced(self, caller_uid: str, memories: list[MemoryRecord]) -> list[MemoryRecord]:
+        """Record that these approved memories were injected into a conversation."""
         with self._tx():
-            records = self._repo.retrieve_approved_context(
-                caller_uid,
-                query=query,
-                limit=limit,
-            )
             now = datetime.now(UTC)
             refreshed: list[MemoryRecord] = []
-            for rec in records:
-                updated = rec.model_copy(update={"last_referenced_at": now})
-                refreshed.append(self._repo.update(updated))
+            for record in memories:
+                current = self._repo.get_by_id(record.memory_id)
+                if current is None or current.owner_uid != caller_uid:
+                    continue
+                refreshed.append(
+                    self._repo.update(current.model_copy(update={"last_referenced_at": now}))
+                )
             return refreshed

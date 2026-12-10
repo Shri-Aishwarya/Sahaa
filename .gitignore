@@ -99,3 +99,6 @@ coverage/
 # Raw voice / recorded user audio (private speech: never commit)
 *.pcm
 recordings/
+
+# Evaluation run outputs (may contain model replies; commit deliberately if needed)
+evaluation/results/

@@ -111,6 +111,40 @@ class ValidationAppError(SahaaAppError):
         )
 
 
+class ServiceUnavailableError(SahaaAppError):
+    """Raised when a feature or upstream dependency is disabled or not configured."""
+
+    def __init__(
+        self,
+        code: str = "SERVICE_UNAVAILABLE",
+        message: str = "The service is temporarily unavailable.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code=code,
+            message=message,
+            details=details,
+        )
+
+
+class UpstreamError(SahaaAppError):
+    """Raised when an upstream service (e.g. the AI provider) fails."""
+
+    def __init__(
+        self,
+        code: str = "AI_UPSTREAM_ERROR",
+        message: str = "The AI service returned an error.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            code=code,
+            message=message,
+            details=details,
+        )
+
+
 def _request_id(request: Request) -> str:
     return request.headers.get("X-Request-ID") or f"req_{uuid4().hex[:12]}"
 

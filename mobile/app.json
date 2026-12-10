@@ -32,6 +32,14 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Sahaa uses the microphone only while you press the record button, to turn what you say into text. சகா நீங்கள் பதிவு பொத்தானை அழுத்தும்போது மட்டுமே மைக்கைப் பயன்படுத்தும்.",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
       ]
     ],
     "experiments": {
